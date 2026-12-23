@@ -1,0 +1,267 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TFT 정산기</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10131c;color:#f2f4fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:18px}
+main{max-width:850px;margin:auto}
+h1{font-size:27px;margin:8px 0}
+h2{font-size:19px;margin:0 0 14px}
+p{color:#9da8bd;font-size:13px}
+.card{background:#1a2030;border:1px solid #2c354a;border-radius:14px;padding:16px;margin:15px 0}
+.players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+input,select,button{font:inherit;border-radius:9px;padding:11px;border:1px solid #39445c;background:#111827;color:#fff;min-width:0}
+input{width:100%}
+label{font-size:12px;color:#aeb9cc;display:block;margin-bottom:5px}
+.setting{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{cursor:pointer;background:#34466a;border:0;font-weight:600}
+button.primary{background:#5378e8}
+button.danger{background:#713b48}
+button:active{opacity:.8}
+.round{border:1px solid #35415a;padding:12px;border-radius:12px;margin:12px 0}
+.roundhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.rankgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.rankitem{display:grid;grid-template-columns:1fr 95px;align-items:center;gap:8px}
+.rankitem span{font-size:13px;color:#dce3f2}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button{flex:1}
+.result{white-space:pre-wrap;line-height:1.7;font-size:14px;overflow-wrap:anywhere}
+.good{color:#7de0ad}
+.bad{color:#ff9a9a}
+.small{font-size:12px;color:#8f9bb1}
+@media(min-width:600px){.players{grid-template-columns:repeat(4,minmax(0,1fr))}.rankgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+<h1>🏆 TFT 정산기</h1>
+<p>8인 내전 결과를 입력하고 최소 송금 횟수로 정산하세요.</p>
+
+<section class="card">
+<h2>참가자</h2>
+<div class="players" id="players"></div>
+</section>
+
+<section class="card">
+<h2>정산 규칙</h2>
+<div class="setting">
+<div><label>3~7등 지불 금액</label><input id="middleFee" type="number" min="0" value="100"></div>
+<div><label>8등 지불 금액</label><input id="lastFee" type="number" min="0" value="300"></div>
+</div>
+<p>1등은 해당 판의 지불 금액을 모두 받습니다. 2등은 지불하지 않습니다.</p>
+</section>
+
+<section class="card">
+<div class="roundhead"><h2>경기 결과</h2><button class="primary" id="addRound">+ 경기 추가</button></div>
+<div id="rounds"></div>
+</section>
+
+<section class="card">
+<h2>정산 결과</h2>
+<div class="actions">
+<button class="primary" id="calculate">정산 계산하기</button>
+<button id="copy">결과 복사</button>
+</div>
+<div id="result" class="result" style="margin-top:15px">경기 순위를 모두 입력한 뒤 정산을 계산해 주세요.</div>
+</section>
+
+<section class="card">
+<div class="actions">
+<button id="save">기록 저장</button>
+<button id="load">저장 기록 불러오기</button>
+<button class="danger" id="reset">초기화</button>
+</div>
+<p class="small">이 기기의 브라우저에 기록이 저장됩니다.</p>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+let names=Array.from({length:8},(_,i)=>`참가자 ${i+1}`);
+let rounds=[Array(8).fill("")];
+let lastResult="";
+
+function renderPlayers(){
+ $("players").innerHTML="";
+ names.forEach((name,i)=>{
+  const input=document.createElement("input");
+  input.value=name;
+  input.placeholder=`참가자 ${i+1}`;
+  input.setAttribute("aria-label",`참가자 ${i+1} 이름`);
+  input.addEventListener("input",e=>{names[i]=e.target.value;});
+  $("players").append(input);
+ });
+}
+
+function renderRounds(){
+ $("rounds").innerHTML="";
+ rounds.forEach((round,ri)=>{
+  const box=document.createElement("div");
+  box.className="round";
+  const head=document.createElement("div");
+  head.className="roundhead";
+  const title=document.createElement("strong");
+  title.textContent=`${ri+1}번째 경기`;
+  head.append(title);
+  if(rounds.length>1){
+   const del=document.createElement("button");
+   del.className="danger";
+   del.textContent="경기 삭제";
+   del.onclick=()=>{rounds.splice(ri,1);renderRounds();};
+   head.append(del);
+  }
+  box.append(head);
+  const grid=document.createElement("div");
+  grid.className="rankgrid";
+  names.forEach((name,pi)=>{
+   const item=document.createElement("div");
+   item.className="rankitem";
+   const label=document.createElement("span");
+   label.textContent=name.trim()||`참가자 ${pi+1}`;
+   const select=document.createElement("select");
+   select.setAttribute("aria-label",`${ri+1}경기 ${label.textContent} 순위`);
+   const blank=document.createElement("option");
+   blank.value="";blank.textContent="순위 선택";
+   select.append(blank);
+   for(let n=1;n<=8;n++){
+    const option=document.createElement("option");
+    option.value=String(n);option.textContent=`${n}등`;
+    select.append(option);
+   }
+   select.value=round[pi]||"";
+   select.onchange=e=>{rounds[ri][pi]=e.target.value;};
+   item.append(label,select);grid.append(item);
+  });
+  box.append(grid);
+  const status=document.createElement("p");
+  const vals=round.filter(Boolean);
+  const duplicate=vals.some((v,i)=>vals.indexOf(v)!==i);
+  status.textContent=duplicate?"⚠ 중복된 순위가 있습니다.":`${vals.length}/8명 입력 완료`;
+  status.className=duplicate?"bad":"small";
+  box.append(status);
+  $("rounds").append(box);
+ });
+}
+
+function calculate(){
+ const middle=Math.max(0,Number($("middleFee").value)||0);
+ const last=Math.max(0,Number($("lastFee").value)||0);
+ let balances=Array(8).fill(0);
+ for(let r=0;r<rounds.length;r++){
+  const vals=rounds[r].map(Number);
+  if(rounds[r].some(v=>!v)||new Set(vals).size!==8||vals.some(v=>v<1||v>8)){
+   $("result").innerHTML=`<span class="bad">${r+1}번째 경기의 순위를 확인해 주세요. 1~8등이 각각 한 명씩 있어야 합니다.</span>`;
+   return;
+  }
+  const winner=vals.indexOf(1);
+  for(let p=0;p<8;p++){
+   const rank=vals[p];
+   const fee=rank>=3&&rank<=7?middle:rank===8?last:0;
+   if(fee>0){balances[p]-=fee;balances[winner]+=fee;}
+  }
+ }
+ const transfers=minTransfers(balances);
+ let lines=[];
+ lines.push("===== TFT 정산 결과 =====");
+ lines.push(`총 ${rounds.length}경기`);
+ lines.push("");
+ lines.push("[개인별 최종 정산]");
+ balances.forEach((b,i)=>{
+  const n=names[i].trim()||`참가자 ${i+1}`;
+  lines.push(`${n}: ${b>0?`받을 금액 ${b}`:b<0?`보낼 금액 ${-b}`:"정산 완료"}개`);
+ });
+ lines.push("");
+ lines.push(`[송금 내역 - ${transfers.length}회]`);
+ if(!transfers.length)lines.push("송금할 금액이 없습니다.");
+ transfers.forEach(t=>lines.push(`${names[t.from].trim()||`참가자 ${t.from+1}`} → ${names[t.to].trim()||`참가자 ${t.to+1}`}: ${t.amount}개`));
+ const total=balances.reduce((a,b)=>a+b,0);
+ lines.push("");
+ lines.push(`잔액 검증: ${total===0?"정상":"오류"}`);
+ lastResult=lines.join("\n");
+ $("result").textContent=lastResult;
+}
+
+function minTransfers(original){
+ const n=original.length;
+ const sum=(mask)=>{
+  let s=0;
+  for(let i=0;i<n;i++)if(mask&(1<<i))s+=original[i];
+  return s;
+ };
+ const size=1<<n;
+ const dp=Array(size).fill(-999);
+ dp[0]=0;
+ for(let mask=1;mask<size;mask++){
+  if(Math.abs(sum(mask))>1e-7)continue;
+  for(let sub=mask;sub;sub=(sub-1)&mask){
+   if(dp[mask^sub]>=0&&Math.abs(sum(sub))<1e-7)
+    dp[mask]=Math.max(dp[mask],dp[mask^sub]+1);
+  }
+ }
+ let groups=[];
+ let mask=size-1;
+ while(mask){
+  let chosen=0;
+  for(let sub=mask;sub;sub=(sub-1)&mask){
+   if(Math.abs(sum(sub))<1e-7&&dp[mask^sub]>=0&&dp[mask]===dp[mask^sub]+1){chosen=sub;break;}
+  }
+  if(!chosen)break;
+  groups.push(chosen);mask^=chosen;
+ }
+ let result=[];
+ for(const group of groups){
+  let debt=[],credit=[];
+  for(let i=0;i<n;i++)if(group&(1<<i)){
+   if(original[i]<-1e-7)debt.push({i,amount:-original[i]});
+   if(original[i]>1e-7)credit.push({i,amount:original[i]});
+  }
+  let a=0,b=0;
+  while(a<debt.length&&b<credit.length){
+   const amount=Math.min(debt[a].amount,credit[b].amount);
+   if(amount>1e-7)result.push({from:debt[a].i,to:credit[b].i,amount});
+   debt[a].amount-=amount;credit[b].amount-=amount;
+   if(debt[a].amount<1e-7)a++;
+   if(credit[b].amount<1e-7)b++;
+  }
+ }
+ return result;
+}
+
+$("addRound").onclick=()=>{rounds.push(Array(8).fill(""));renderRounds();};
+$("calculate").onclick=calculate;
+$("copy").onclick=async()=>{
+ if(!lastResult){alert("먼저 정산을 계산해 주세요.");return;}
+ try{await navigator.clipboard.writeText(lastResult);alert("정산 결과를 복사했습니다.");}
+ catch(e){alert("복사 기능을 사용할 수 없습니다. 결과를 길게 눌러 복사해 주세요.");}
+};
+$("save").onclick=()=>{
+ localStorage.setItem("tftSettlement",JSON.stringify({names,rounds,middleFee:$("middleFee").value,lastFee:$("lastFee").value}));
+ alert("현재 기록을 저장했습니다.");
+};
+$("load").onclick=()=>{
+ const data=localStorage.getItem("tftSettlement");
+ if(!data){alert("저장된 기록이 없습니다.");return;}
+ try{
+  const d=JSON.parse(data);
+  names=d.names;rounds=d.rounds;
+  $("middleFee").value=d.middleFee;$("lastFee").value=d.lastFee;
+  renderPlayers();renderRounds();lastResult="";$("result").textContent="기록을 불러왔습니다. 정산을 다시 계산해 주세요.";
+ }catch(e){alert("저장 기록을 불러오지 못했습니다.");}
+};
+$("reset").onclick=()=>{
+ if(!confirm("모든 참가자 이름과 경기 기록을 초기화할까요?"))return;
+ names=Array.from({length:8},(_,i)=>`참가자 ${i+1}`);
+ rounds=[Array(8).fill("")];
+ $("middleFee").value=100;$("lastFee").value=300;
+ lastResult="";renderPlayers();renderRounds();
+ $("result").textContent="경기 순위를 모두 입력한 뒤 정산을 계산해 주세요.";
+};
+renderPlayers();renderRounds();
+</script>
+</body>
+</html>
+
